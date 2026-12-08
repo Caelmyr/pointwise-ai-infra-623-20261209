@@ -15,7 +15,7 @@ python3 benchmark.py --repeat 5
 
 ## Library API
 
-`CaptureSession(capacity)` creates an independent inspector. Capacity is a nonnegative number of 32-bit saved payload cells. `retained` reports how many such physical cells are currently kept by the inspector to service outstanding tickets. Any saved activation cells, including padding or extra cells stored with a ticket, consume capacity. Python metadata and the caller's source buffer are outside this payload quota.
+`CaptureSession(capacity)` creates an independent inspector. Capacity is a nonnegative number of 32-bit saved payload cells. `retained` reports how many distinct physical cells are currently kept by the inspector to service outstanding tickets. Cells covered by several overlapping rectangles in the same submission are snapshotted once and shared by reference, so retention counts the union of the held regions rather than the sum of rectangle sizes. Any saved activation cells, including padding or extra cells stored with a ticket, consume capacity. Python metadata and the caller's source buffer are outside this payload quota. Independent submissions never share cells, even when the caller reuses the same array or repeats geometry; each submission is its own snapshot.
 
 `submit(source, rows, cols, stride, rects)` takes an `array('i')` of signed 32-bit integers and a sequence of five-integer rectangles `(row, col, height, width, limit)`. Rows and column positions are zero-based. There are `rows*stride` physical values, with `cols <= stride` logical columns. Logical dimensions and the physical cell count fit a nonnegative signed 32-bit integer. The source can have zero rows or columns. Rectangles have positive height and width, fit entirely in the logical columns and rows, and have `0 <= limit <= 2147483647`. The caller does not mutate the array until `submit` returns. A call is an independent observation of the source, even when the same caller array or identical geometry is used on successive calls. The inspector is used sequentially, without concurrent calls.
 
@@ -23,7 +23,7 @@ The result contains one `(score, status, ticket)` in request order. The score co
 
 `read(ticket)` returns a tuple of the rectangle's signed values, row by row, as observed during the original submission. Reading does not acknowledge a ticket and may be repeated. `release(ticket)` acknowledges just that ticket. Acknowledged or unknown tickets raise `KeyError` when used for either operation. After acknowledgement of every live ticket, `retained` is zero. No subsequent submission may change an outstanding receipt's values or revoke the receipt.
 
-`native_calls` reports cumulative actual Python-to-native scan invocations made by this session. If the library changes, the reported count must still correspond to the real number of crossings.
+`native_calls` reports cumulative actual Python-to-native invocations made by this session. Each non-empty `submit` is one native crossing that scores every request rectangle and retains the positive-score snapshots in the same call; empty requests make no crossing. If the library changes, the reported count must still correspond to the real number of crossings.
 
 ```python
 from array import array
